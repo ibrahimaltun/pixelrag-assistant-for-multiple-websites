@@ -1,0 +1,15 @@
+# Environment & Secrets
+.env
+venv/
+.venv/
+
+# Captured Screenshots (Runtime data)
+data/ss/*
+!data/ss/.gitkeep
+
+# Python & Cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.DS_Store
