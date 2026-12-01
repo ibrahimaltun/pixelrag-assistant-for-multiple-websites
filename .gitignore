@@ -6,6 +6,7 @@ venv/
 # Captured Screenshots (Runtime data)
 data/ss/*
 !data/ss/.gitkeep
+data/index/*
 
 # Python & Cache
 __pycache__/
@@ -15,4 +16,5 @@ __pycache__/
 .DS_Store
 *.pth
 
+# folders
 models/*
