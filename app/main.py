@@ -14,7 +14,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 st.set_page_config(
     page_title="PixelRAG Assistant for Multiple Websites",
-    # page_icon="🌐",
+    page_icon="🌐",
     layout="wide",
 )
 
@@ -111,9 +111,9 @@ with st.sidebar:
                 st.button("➖", key=f"remove_{i}",
                           on_click=remove_url_field, args=(i,))
 
-    st.button("➕ Site Ekle", on_click=add_url_field, use_container_width=True)
+    st.button("➕ Site Ekle", on_click=add_url_field, width='stretch')
 
-    if st.button("📸 1. Ekran Görüntülerini Al", type="primary", use_container_width=True):
+    if st.button("📸 1. Ekran Görüntülerini Al", type="primary", width='stretch'):
         valid_urls = [u.strip() for u in st.session_state.url_inputs if u.strip(
         ) and u.strip() != "https://"]
         if not valid_urls:
@@ -139,7 +139,7 @@ with st.sidebar:
     if st.button(
         "🧠 2. Görselleri Vektörleştir & İndeksle",
         disabled=not st.session_state.step1_done,
-        use_container_width=True,
+        width='stretch',
     ):
         with st.spinner("Görsel embedding'ler çıkarılıyor ve FAISS indeksi kuruluyor..."):
             embedder = load_embedder()
@@ -186,7 +186,7 @@ with st.sidebar:
         vlm_model = st.selectbox("OpenAI VLM Modeli", [
                                  "gpt-4o-mini", "gpt-4o"], index=0, key="openai_vlm")
 
-    if st.button("🔌 3. Modeli Doğrula (Test Et)", use_container_width=True):
+    if st.button("🔌 3. Modeli Doğrula (Test Et)", width='stretch'):
         with st.spinner(f"`{vlm_model}` bağlantısı test ediliyor..."):
             is_ok, msg = verify_vlm_connection(provider, vlm_model, ollama_url)
             st.session_state.model_verified = is_ok
@@ -235,7 +235,7 @@ if st.session_state.step1_done:
                 st.image(
                     tile["image_path"],
                     caption=f"{tile['domain']} | Tile #{tile['tile_index']}",
-                    use_container_width=True,
+                    width='stretch',
                 )
 
 # --- ADIM 3 ÇIKTISI: DOĞRULANAN MODEL BİLGİSİ ---
@@ -260,7 +260,7 @@ else:
                             st.image(
                                 ev["image_path"],
                                 caption=f"{ev['domain']} | Tile #{ev['tile_index']} (Skor: {ev['similarity_score']:.2f})",
-                                use_container_width=True,
+                                width='stretch',
                             )
                             st.caption(f"[Kaynak Link]({ev['url']})")
 
@@ -294,7 +294,7 @@ else:
                             st.image(
                                 ev["image_path"],
                                 caption=f"{ev['domain']} | Tile #{ev['tile_index']} (Skor: {ev['similarity_score']:.2f})",
-                                use_container_width=True,
+                                width='stretch',
                             )
                             st.caption(f"[Kaynak Link]({ev['url']})")
 
