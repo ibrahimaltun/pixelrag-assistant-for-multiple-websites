@@ -8,17 +8,28 @@ load_dotenv()
 
 class VLMResponseGenerator:
     """
-    Retrieved ekran görüntüsü dilimlerini doğrudan Vision-Language Model'e (VLM)
-    ileterek görsel kanıta dayalı yanıt üretir.
+    Retrieved ekran görüntüsü dilimlerini yerel (Ollama/vLLM/LM Studio) veya
+    bulut tabanlı (OpenAI) Vision-Language Model'e ileterek yanıt üretir.
     """
 
-    def __init__(self, model: str = "gpt-4o-mini"):
-        api_key = os.getenv("OPENAI_API_KEY")
-        # Yerel Ollama/vLLM için opsiyonel
-        base_url = os.getenv("OPENAI_BASE_URL")
-        self.client = OpenAI(
-            api_key=api_key, base_url=base_url) if base_url else OpenAI(api_key=api_key)
+    def __init__(
+        self,
+        model: str = "qwen2.5vl:7b",
+        provider: str = "Local (Ollama)",
+        base_url: str = "http://localhost:11434/v1",
+    ):
         self.model = model
+        self.provider = provider
+
+        if provider == "Local (Ollama)":
+            self.client = OpenAI(base_url=base_url, api_key="ollama")
+        elif provider == "Local (Custom OpenAI-Compatible)":
+            custom_url = base_url or os.getenv(
+                "OPENAI_BASE_URL", "http://localhost:8000/v1")
+            self.client = OpenAI(base_url=custom_url, api_key="local-key")
+        else:
+            api_key = os.getenv("OPENAI_API_KEY")
+            self.client = OpenAI(api_key=api_key)
 
     @staticmethod
     def _encode_image(image_path: str) -> str:
@@ -52,13 +63,15 @@ class VLMResponseGenerator:
                     "text": f"[Source #{idx}] Website: {tile['url']} (Tile #{tile['tile_index']}, Score: {tile['similarity_score']:.3f})",
                 }
             )
+
+            image_payload = {"url": f"data:image/png;base64,{base64_img}"}
+            if self.provider == "OpenAI Cloud":
+                image_payload["detail"] = "high"
+
             user_content.append(
                 {
                     "type": "image_url",
-                    "image_url": {
-                        "url": f"data:image/png;base64,{base64_img}",
-                        "detail": "high",
-                    },
+                    "image_url": image_payload,
                 }
             )
 
@@ -72,4 +85,4 @@ class VLMResponseGenerator:
             max_tokens=1000,
         )
 
-        return response.choices[0].message.content
+        return response.choices.message.content

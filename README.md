@@ -75,7 +75,7 @@ OPENAI_API_KEY=your_api_key_here
 ### 3. Run the Application
 
 ```bash
-streamlit run app/main.py
+python -m streamlit run app/main.py
 ```
 
 ---
