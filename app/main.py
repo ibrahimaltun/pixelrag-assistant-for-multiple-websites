@@ -25,7 +25,7 @@ def load_embedder():
 
 
 def get_local_ollama_models(base_url: str = "http://localhost:11434") -> list[str]:
-    """Bilgisayarda yüklü olan Ollama modellerini otomatik listeler."""
+    """Automatically fetches locally installed Ollama models."""
     try:
         resp = requests.get(f"{base_url}/api/tags", timeout=2)
         if resp.status_code == 200:
@@ -37,7 +37,7 @@ def get_local_ollama_models(base_url: str = "http://localhost:11434") -> list[st
 
 
 def verify_vlm_connection(provider: str, model: str, base_url: str) -> tuple[bool, str]:
-    """Seçilen VLM modelinin aktif ve yanıt verir durumda olduğunu doğrular."""
+    """Verifies that the selected VLM model is active and responsive."""
     try:
         if provider == "Local (Ollama)":
             client = OpenAI(base_url=base_url, api_key="ollama")
@@ -46,7 +46,7 @@ def verify_vlm_connection(provider: str, model: str, base_url: str) -> tuple[boo
         else:
             api_key = os.getenv("OPENAI_API_KEY")
             if not api_key:
-                return False, "OPENAI_API_KEY ortam değişkeni bulunamadı!"
+                return False, "OPENAI_API_KEY environment variable not found!"
             client = OpenAI(api_key=api_key)
 
         resp = client.chat.completions.create(
@@ -56,12 +56,12 @@ def verify_vlm_connection(provider: str, model: str, base_url: str) -> tuple[boo
             timeout=15,
         )
         reply = resp.choices[0].message.content.strip()
-        return True, f"Model aktif ve yanıt verdi: '{reply}'"
+        return True, f"Model active and responded: '{reply}'"
     except Exception as e:
-        return False, f"Bağlantı hatası: {str(e)}"
+        return False, f"Connection error: {str(e)}"
 
 
-# --- SESSION STATE BAŞLATMA ---
+# --- SESSION STATE INITIALIZATION ---
 defaults = {
     "session_id": str(uuid.uuid4())[:8],
     "url_inputs": ["https://"],
@@ -69,6 +69,7 @@ defaults = {
     "step1_done": False,
     "vector_store": None,
     "step2_done": False,
+    "index_dir": "data/index",
     "model_verified": False,
     "verified_model_info": "",
     "chat_history": [],
@@ -88,14 +89,14 @@ def remove_url_field(index: int):
 
 
 # ==========================================
-# SOL PANEL: ADIM ADIM PIPELINE KONTROLÜ
+# SIDEBAR: STEP-BY-STEP PIPELINE CONTROL
 # ==========================================
 with st.sidebar:
-    st.title("⚙️ Pipeline Kontrol Paneli")
+    st.title("⚙️ Pipeline Control Panel")
     st.caption(f"Session ID: `{st.session_state.session_id}`")
 
-    # --- ADIM 1: WEB SİTELERİ VE EKRAN GÖRÜNTÜSÜ ---
-    st.subheader("1️⃣ Hedef Web Siteleri")
+    # --- STEP 1: TARGET WEBSITES & SCREENSHOT CAPTURE ---
+    st.subheader("1️⃣ Target Websites")
     for i, url_val in enumerate(st.session_state.url_inputs):
         col1, col2 = st.columns([0.82, 0.18])
         with col1:
@@ -111,68 +112,37 @@ with st.sidebar:
                 st.button("➖", key=f"remove_{i}",
                           on_click=remove_url_field, args=(i,))
 
-    st.button("➕ Site Ekle", on_click=add_url_field, width='stretch')
+    st.button("➕ Add Website", on_click=add_url_field, width="stretch")
 
-    if st.button("📸 1. Ekran Görüntülerini Al", type="primary", width='stretch'):
+    if st.button("📸 1. Capture Screenshots", type="primary", width="stretch"):
         valid_urls = [u.strip() for u in st.session_state.url_inputs if u.strip(
         ) and u.strip() != "https://"]
         if not valid_urls:
-            st.warning("Lütfen en az bir geçerli URL girin.")
+            st.warning("Please enter at least one valid website URL.")
         else:
-            with st.spinner("Siteler taranıyor ve ekran görüntüleri alınıyor..."):
+            with st.spinner("Rendering websites and capturing overlapping screenshot tiles..."):
                 capturer = WebScreenshotCapturer(output_dir="data/ss")
                 tiles = capturer.capture_urls(
                     valid_urls, session_id=st.session_state.session_id)
                 st.session_state.captured_tiles = tiles
                 st.session_state.step1_done = len(tiles) > 0
-                st.session_state.step2_done = False  # Yeni SS alındığında indeksi sıfırla
+                st.session_state.step2_done = False
                 st.session_state.vector_store = None
 
     if st.session_state.step1_done:
         st.success(
-            f"✅ Adım 1 Tamam: {len(st.session_state.captured_tiles)} görsel dilim hazır.")
+            f"✅ Step 1 Complete: {len(st.session_state.captured_tiles)} visual tiles captured.")
 
     st.divider()
 
-    # --- ADIM 2: GÖRSEL VEKTÖR İNDEKSLEME ---
-    if st.session_state.step2_done and st.session_state.vector_store is not None:
-        idx_dir = st.session_state.get("index_dir", "data/index")
-        idx_file = os.path.join(idx_dir, "visual.index")
-        file_size_kb = os.path.getsize(
-            idx_file) / 1024 if os.path.exists(idx_file) else 0
-
-        with st.expander("🧠 Adım 2 Çıktısı: FAISS Vektör İndeksi & Metadata Detayları", expanded=False):
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Toplam Vektör",
-                      st.session_state.vector_store.index.ntotal)
-            m2.metric("Embedding Boyutu",
-                      f"{st.session_state.vector_store.index.d}D")
-            m3.metric("İndeks Dosya Boyutu", f"{file_size_kb:.1f} KB")
-            m4.metric("Benzerlik Metriği", "Cosine (IP)")
-
-            st.markdown(
-                f"**Kayıtlı Dosyalar:** `{idx_dir}/visual.index` ve `{idx_dir}/metadata.json`")
-
-            # İndekslenen dilimlerin özet tablosu
-            index_rows = [
-                {
-                    "Vector ID": i,
-                    "Domain": t["domain"],
-                    "Tile #": t["tile_index"],
-                    "Scroll Y (px)": t["scroll_y"],
-                    "Görsel Yolu": t["image_path"],
-                }
-                for i, t in enumerate(st.session_state.vector_store.metadata)
-            ]
-            st.dataframe(index_rows, width="stretch", hide_index=True)
-
-    st.subheader("2️⃣ Görsel İndeksleme (FAISS)")
+    # --- STEP 2: VISUAL VECTOR INDEXING ---
+    st.subheader("2️⃣ Visual Indexing (FAISS)")
     if st.button(
-        "🧠 2. Görselleri Vektörleştir & İndeksle",
+        "🧠 2. Embed & Build FAISS Index",
         disabled=not st.session_state.step1_done,
-        width='stretch',
+        width="stretch",
     ):
-        with st.spinner("Görsel embedding'ler çıkarılıyor ve FAISS indeksi kuruluyor..."):
+        with st.spinner("Generating visual embeddings and building FAISS index..."):
             embedder = load_embedder()
             image_paths = [t["image_path"]
                            for t in st.session_state.captured_tiles]
@@ -196,22 +166,21 @@ with st.sidebar:
         vec_dim = st.session_state.vector_store.index.d
         total_vecs = st.session_state.vector_store.index.ntotal
 
-        st.success(f"✅ Adım 2 Tamam: **{total_vecs}** vektör indekslendi.")
+        st.success(f"✅ Step 2 Complete: **{total_vecs}** vectors indexed.")
         st.caption(
-            f"📂 **Dizin:** `{idx_dir}/`\n\n"
-            f"📐 **Vektör Boyutu:** `{vec_dim}d` | **Dosya:** `{file_size_kb:.1f} KB`\n\n"
-            f"🔍 **Metrik:** Cosine Similarity (`IndexFlatIP`)"
+            f"📂 **Directory:** `{idx_dir}/`\n\n"
+            f"📐 **Dimension:** `{vec_dim}d` | **Size:** `{file_size_kb:.1f} KB`\n\n"
+            f"🔍 **Metric:** Cosine Similarity (`IndexFlatIP`)"
         )
-
     elif not st.session_state.step1_done:
-        st.info("Önce Adım 1'i tamamlayın.")
+        st.info("Complete Step 1 first.")
 
     st.divider()
 
-    # --- ADIM 3: MODEL SEÇİMİ VE DOĞRULAMA ---
-    st.subheader("3️⃣ VLM Model Seçimi & Doğrulama")
+    # --- STEP 3: VLM MODEL SELECTION & VERIFICATION ---
+    st.subheader("3️⃣ VLM Selection & Verification")
     provider = st.selectbox(
-        "VLM Sağlayıcı",
+        "VLM Provider",
         ["Local (Ollama)", "Local (Custom OpenAI-Compatible)", "OpenAI Cloud"],
         index=0,
         key="provider_select",
@@ -223,103 +192,154 @@ with st.sidebar:
         available_models = get_local_ollama_models(
             ollama_url.replace("/v1", ""))
         vlm_model = st.selectbox(
-            "Yerel VLM Modeli", available_models, index=0, key="local_vlm")
+            "Local VLM Model", available_models, index=0, key="local_vlm")
     elif provider == "Local (Custom OpenAI-Compatible)":
         ollama_url = st.text_input(
             "Local Server URL", value="http://localhost:1234/v1", key="custom_url")
         vlm_model = st.text_input(
-            "Model Adı", value="local-vlm-model", key="custom_model")
+            "Model Name", value="local-vlm-model", key="custom_model")
     else:
         ollama_url = ""
-        vlm_model = st.selectbox("OpenAI VLM Modeli", [
+        vlm_model = st.selectbox("OpenAI VLM Model", [
                                  "gpt-4o-mini", "gpt-4o"], index=0, key="openai_vlm")
 
-    if st.button("🔌 3. Modeli Doğrula (Test Et)", width='stretch'):
-        with st.spinner(f"`{vlm_model}` bağlantısı test ediliyor..."):
+    if st.button("🔌 3. Verify Model Connection", width="stretch"):
+        with st.spinner(f"Testing connection to `{vlm_model}`..."):
             is_ok, msg = verify_vlm_connection(provider, vlm_model, ollama_url)
             st.session_state.model_verified = is_ok
             st.session_state.verified_model_info = f"{provider} | {vlm_model} — {msg}"
 
     if st.session_state.model_verified:
-        st.success(f"✅ Adım 3 Tamam: `{vlm_model}` aktif!")
+        st.success(f"✅ Step 3 Complete: `{vlm_model}` is active!")
     elif st.session_state.verified_model_info:
         st.error(f"❌ {st.session_state.verified_model_info}")
 
     st.divider()
-    top_k = st.slider("Top-K Kanıt Sayısı", min_value=1,
+    top_k = st.slider("Top-K Visual Evidence Tiles", min_value=1,
                       max_value=6, value=3, key="top_k_slider")
 
 
 # ==========================================
-# ANA EKRAN: DURUM PANOSU, ÇIKTILAR VE CHAT
+# MAIN VIEW: PIPELINE STATUS, OUTPUTS & CHAT
 # ==========================================
 st.title("🌐 PixelRAG Assistant for Multiple Websites")
+st.markdown(
+    "Query and compare multiple live websites directly through high-resolution screenshot tiles **without fragile HTML/DOM parsing**."
+)
 
-# Üst Durum Çubuğu (Pipeline Stepper)
+# Top Status Dashboard (Pipeline Stepper)
 s1, s2, s3, s4 = st.columns(4)
 with s1:
-    st.metric("Adım 1: Ekran Görüntüleri",
-              f"{len(st.session_state.captured_tiles)} Tile" if st.session_state.step1_done else "Bekleniyor", delta="OK" if st.session_state.step1_done else None)
+    st.metric(
+        "Step 1: Screenshots",
+        f"{len(st.session_state.captured_tiles)} Tiles" if st.session_state.step1_done else "Pending",
+        delta="OK" if st.session_state.step1_done else None,
+    )
 with s2:
-    st.metric("Adım 2: FAISS İndeksi", "Aktif" if st.session_state.step2_done else "Bekleniyor",
-              delta="OK" if st.session_state.step2_done else None)
+    st.metric(
+        "Step 2: FAISS Index",
+        "Ready" if st.session_state.step2_done else "Pending",
+        delta="OK" if st.session_state.step2_done else None,
+    )
 with s3:
-    st.metric("Adım 3: VLM Modeli", vlm_model if st.session_state.model_verified else "Doğrulanmadı",
-              delta="Aktif" if st.session_state.model_verified else None)
+    st.metric(
+        "Step 3: VLM Model",
+        vlm_model if st.session_state.model_verified else "Unverified",
+        delta="Active" if st.session_state.model_verified else None,
+    )
 with s4:
     pipeline_ready = st.session_state.step1_done and st.session_state.step2_done and st.session_state.model_verified
-    st.metric("Adım 4: Sorgu Sistemi", "Hazır" if pipeline_ready else "Kilitli",
-              delta="Çalışıyor" if pipeline_ready else None)
+    st.metric(
+        "Step 4: Visual QA",
+        "Ready" if pipeline_ready else "Locked",
+        delta="Online" if pipeline_ready else None,
+    )
 
 st.divider()
 
-# --- ADIM 1 ÇIKTISI: YAKALANAN EKRAN GÖRÜNTÜLERİ ---
+# --- STEP 1 OUTPUT: CAPTURED SCREENSHOT TILES ---
 if st.session_state.step1_done:
-    with st.expander(f"📸 Adım 1 Çıktısı: Yakalanan Ekran Görüntüsü Dilimleri ({len(st.session_state.captured_tiles)} Adet)", expanded=not st.session_state.step2_done):
-        st.caption(f"Kayıt Dizini: `data/ss/{st.session_state.session_id}/`")
+    with st.expander(
+        f"📸 Step 1 Output: Captured Screenshot Tiles ({len(st.session_state.captured_tiles)} Tiles)",
+        expanded=not st.session_state.step2_done,
+    ):
+        st.caption(
+            f"Storage Directory: `data/ss/{st.session_state.session_id}/`")
         cols = st.columns(4)
         for idx, tile in enumerate(st.session_state.captured_tiles):
             with cols[idx % 4]:
                 st.image(
                     tile["image_path"],
                     caption=f"{tile['domain']} | Tile #{tile['tile_index']}",
-                    width='stretch',
+                    width="stretch",
                 )
 
-# --- ADIM 3 ÇIKTISI: DOĞRULANAN MODEL BİLGİSİ ---
+# --- STEP 2 OUTPUT: FAISS INDEX INSPECTOR ---
+if st.session_state.step2_done and st.session_state.vector_store is not None:
+    idx_dir = st.session_state.get("index_dir", "data/index")
+    idx_file = os.path.join(idx_dir, "visual.index")
+    file_size_kb = os.path.getsize(
+        idx_file) / 1024 if os.path.exists(idx_file) else 0
+
+    with st.expander("🧠 Step 2 Output: FAISS Vector Index & Metadata Inspector", expanded=False):
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Total Vectors", st.session_state.vector_store.index.ntotal)
+        m2.metric("Embedding Dimension",
+                  f"{st.session_state.vector_store.index.d}D")
+        m3.metric("Index File Size", f"{file_size_kb:.1f} KB")
+        m4.metric("Similarity Metric", "Cosine (IP)")
+
+        st.markdown(
+            f"**Persisted Files:** `{idx_dir}/visual.index` & `{idx_dir}/metadata.json`")
+
+        index_rows = [
+            {
+                "Vector ID": i,
+                "Domain": t["domain"],
+                "Tile #": t["tile_index"],
+                "Scroll Y (px)": t["scroll_y"],
+                "Image Path": t["image_path"],
+            }
+            for i, t in enumerate(st.session_state.vector_store.metadata)
+        ]
+        st.dataframe(index_rows, width="stretch", hide_index=True)
+
+# --- STEP 3 OUTPUT: VERIFIED MODEL STATUS ---
 if st.session_state.model_verified:
     st.info(
-        f"🟢 **Doğrulanmış Model Durumu:** {st.session_state.verified_model_info}")
+        f"🟢 **Verified Model Status:** {st.session_state.verified_model_info}")
 
-# --- ADIM 4: SOHBET VE GÖRSEL KANITLI YANITLAR ---
-st.subheader("4️⃣ Çoklu Web Sitesi Görsel Sorgulama")
+# --- STEP 4: VISUAL GROUNDED QA CHAT ---
+st.subheader("4️⃣ Cross-Website Visual Querying")
 
 if not pipeline_ready:
-    st.warning("Sorgulama yapabilmek için sol panelden **Adım 1 (Ekran Görüntüsü Al)**, **Adım 2 (İndeksle)** ve **Adım 3 (Modeli Doğrula)** adımlarını sırayla tamamlayın.")
+    st.warning(
+        "Complete **Step 1 (Capture Screenshots)**, **Step 2 (Build FAISS Index)**, and **Step 3 (Verify Model Connection)** in the sidebar to unlock querying."
+    )
 else:
     for msg in st.session_state.chat_history:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
             if "evidence" in msg and msg["evidence"]:
-                with st.expander("🔍 Retrieved Visual Evidence (Kaynak Ekran Görüntüleri)", expanded=True):
+                with st.expander("🔍 Retrieved Visual Evidence (Source Screenshots)", expanded=True):
                     ev_cols = st.columns(len(msg["evidence"]))
                     for idx, ev in enumerate(msg["evidence"]):
                         with ev_cols[idx]:
                             st.image(
                                 ev["image_path"],
-                                caption=f"{ev['domain']} | Tile #{ev['tile_index']} (Skor: {ev['similarity_score']:.2f})",
-                                width='stretch',
+                                caption=f"{ev['domain']} | Tile #{ev['tile_index']} (Score: {ev['similarity_score']:.2f})",
+                                width="stretch",
                             )
-                            st.caption(f"[Kaynak Link]({ev['url']})")
+                            st.caption(f"[Source URL]({ev['url']})")
 
-    if prompt := st.chat_input("Eklenen web siteleri hakkında bir soru sorun..."):
+    if prompt := st.chat_input("Ask a question across the captured websites (e.g., Compare pricing tiers)..."):
         st.session_state.chat_history.append(
             {"role": "user", "content": prompt})
         with st.chat_message("user"):
             st.markdown(prompt)
 
         with st.chat_message("assistant"):
-            with st.spinner("İlgili ekran görüntüleri aranıyor ve VLM yanıtı üretiliyor..."):
+            with st.spinner("Retrieving relevant screenshot tiles and generating VLM response..."):
                 embedder = load_embedder()
                 query_vec = embedder.embed_text(prompt)
                 retrieved = st.session_state.vector_store.search(
@@ -335,16 +355,16 @@ else:
             st.markdown(answer)
 
             if retrieved:
-                with st.expander("🔍 Retrieved Visual Evidence (Kaynak Ekran Görüntüleri)", expanded=True):
+                with st.expander("🔍 Retrieved Visual Evidence (Source Screenshots)", expanded=True):
                     ev_cols = st.columns(len(retrieved))
                     for idx, ev in enumerate(retrieved):
                         with ev_cols[idx]:
                             st.image(
                                 ev["image_path"],
-                                caption=f"{ev['domain']} | Tile #{ev['tile_index']} (Skor: {ev['similarity_score']:.2f})",
-                                width='stretch',
+                                caption=f"{ev['domain']} | Tile #{ev['tile_index']} (Score: {ev['similarity_score']:.2f})",
+                                width="stretch",
                             )
-                            st.caption(f"[Kaynak Link]({ev['url']})")
+                            st.caption(f"[Source URL]({ev['url']})")
 
             st.session_state.chat_history.append(
                 {
