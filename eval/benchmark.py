@@ -1,3 +1,5 @@
+import os
+import sys
 import time
 import argparse
 import requests
@@ -5,6 +7,8 @@ from bs4 import BeautifulSoup
 from app.scraper.capturer import WebScreenshotCapturer
 from app.rag.embedder import MultimodalEmbedder
 from app.rag.vector_store import VisualVectorStore
+
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 
 def benchmark_html_baseline(urls: list[str]) -> dict:
