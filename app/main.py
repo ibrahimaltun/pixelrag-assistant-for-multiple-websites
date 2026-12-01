@@ -135,6 +135,37 @@ with st.sidebar:
     st.divider()
 
     # --- ADIM 2: GÖRSEL VEKTÖR İNDEKSLEME ---
+    if st.session_state.step2_done and st.session_state.vector_store is not None:
+        idx_dir = st.session_state.get("index_dir", "data/index")
+        idx_file = os.path.join(idx_dir, "visual.index")
+        file_size_kb = os.path.getsize(
+            idx_file) / 1024 if os.path.exists(idx_file) else 0
+
+        with st.expander("🧠 Adım 2 Çıktısı: FAISS Vektör İndeksi & Metadata Detayları", expanded=False):
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Toplam Vektör",
+                      st.session_state.vector_store.index.ntotal)
+            m2.metric("Embedding Boyutu",
+                      f"{st.session_state.vector_store.index.d}D")
+            m3.metric("İndeks Dosya Boyutu", f"{file_size_kb:.1f} KB")
+            m4.metric("Benzerlik Metriği", "Cosine (IP)")
+
+            st.markdown(
+                f"**Kayıtlı Dosyalar:** `{idx_dir}/visual.index` ve `{idx_dir}/metadata.json`")
+
+            # İndekslenen dilimlerin özet tablosu
+            index_rows = [
+                {
+                    "Vector ID": i,
+                    "Domain": t["domain"],
+                    "Tile #": t["tile_index"],
+                    "Scroll Y (px)": t["scroll_y"],
+                    "Görsel Yolu": t["image_path"],
+                }
+                for i, t in enumerate(st.session_state.vector_store.metadata)
+            ]
+            st.dataframe(index_rows, width="stretch", hide_index=True)
+
     st.subheader("2️⃣ Görsel İndeksleme (FAISS)")
     if st.button(
         "🧠 2. Görselleri Vektörleştir & İndeksle",
@@ -148,13 +179,30 @@ with st.sidebar:
             embeddings = embedder.embed_images(image_paths)
 
             store = VisualVectorStore()
-            store.build_index(embeddings, st.session_state.captured_tiles)
+            saved_dir = store.build_index(
+                embeddings,
+                st.session_state.captured_tiles,
+                session_id=st.session_state.session_id,
+            )
             st.session_state.vector_store = store
+            st.session_state.index_dir = saved_dir
             st.session_state.step2_done = True
 
-    if st.session_state.step2_done:
-        st.success(
-            f"✅ Adım 2 Tamam: {len(st.session_state.captured_tiles)} vektör indekslendi.")
+    if st.session_state.step2_done and st.session_state.vector_store is not None:
+        idx_dir = st.session_state.get("index_dir", "data/index")
+        idx_file = os.path.join(idx_dir, "visual.index")
+        file_size_kb = os.path.getsize(
+            idx_file) / 1024 if os.path.exists(idx_file) else 0
+        vec_dim = st.session_state.vector_store.index.d
+        total_vecs = st.session_state.vector_store.index.ntotal
+
+        st.success(f"✅ Adım 2 Tamam: **{total_vecs}** vektör indekslendi.")
+        st.caption(
+            f"📂 **Dizin:** `{idx_dir}/`\n\n"
+            f"📐 **Vektör Boyutu:** `{vec_dim}d` | **Dosya:** `{file_size_kb:.1f} KB`\n\n"
+            f"🔍 **Metrik:** Cosine Similarity (`IndexFlatIP`)"
+        )
+
     elif not st.session_state.step1_done:
         st.info("Önce Adım 1'i tamamlayın.")
 
